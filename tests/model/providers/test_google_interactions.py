@@ -958,12 +958,17 @@ async def test_interactions_chain_with_tool_view(
 
     body = transport.bodies[1]
     assert body is not None
+    steps = body["input"]
+    step_types = [step["type"] for step in steps]
     if edit_command:
         assert "previous_interaction_id" not in body
-        assert body["input"][1]["arguments"] == {"command": "command pwd"}
+        assert step_types == ["user_input", "function_call", "function_result"]
+        assert steps[1]["arguments"] == {"command": "command pwd"}
     else:
         assert body.get("previous_interaction_id") == "int_1"
-        assert [step["type"] for step in body["input"]] == ["function_result"]
+        assert step_types == ["function_result"]
+    assert steps[-1]["call_id"] == result.tool_call_id
+    assert steps[-1]["result"] == result.content
 
 
 async def test_interactions_vertex_multimodal_inline_pdf_and_tool_image(

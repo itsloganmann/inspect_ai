@@ -913,6 +913,50 @@ async def test_interactions_stateless_zero_id_leakage_vs_stateful_chaining(
     assert stateful_transport.bodies[1]["previous_interaction_id"] == "int_chain_1"
 
 
+@pytest.mark.parametrize("edit_command", [False, True])
+async def test_interactions_chain_with_tool_view(
+    monkeypatch: pytest.MonkeyPatch, edit_command: bool
+) -> None:
+    from inspect_ai.model import ChatMessageTool, ChatMessageUser
+    from inspect_ai.tool import bash
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    call = {
+        "type": "function_call",
+        "id": "call_1",
+        "name": "bash",
+        "arguments": {"command": "pwd"},
+    }
+    transport = _StubTransport(
+        [
+            _json_response(_make_interaction(status="requires_action", steps=[call])),
+            _json_response(_make_interaction(interaction_id="int_2")),
+        ]
+    )
+    _patch_default_async_client(monkeypatch, transport)
+    user = ChatMessageUser(content="what is the working directory?")
+    result = ChatMessageTool(content="/tmp", tool_call_id="call_1", function="bash")
+    tools = [bash()]
+    async with get_model(
+        "google/gemini-4-hydrogen", interactions_store=True, memoize=False
+    ) as model:
+        first = await model.generate([user], tools=tools)
+        calls = first.message.tool_calls
+        assert calls and calls[0].view is not None
+        if edit_command:
+            calls[0].arguments["command"] = "command pwd"
+        await model.generate([user, first.message, result], tools=tools)
+
+    body = transport.bodies[1]
+    assert body is not None
+    if edit_command:
+        assert "previous_interaction_id" not in body
+        assert body["input"][1]["arguments"] == {"command": "command pwd"}
+    else:
+        assert body.get("previous_interaction_id") == "int_1"
+        assert [step["type"] for step in body["input"]] == ["function_result"]
+
+
 async def test_interactions_vertex_multimodal_inline_pdf_and_tool_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

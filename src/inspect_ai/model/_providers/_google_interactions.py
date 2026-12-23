@@ -598,7 +598,7 @@ def compute_messages_chain_hash(messages: Sequence[ChatMessage]) -> str:
     """Compute a deterministic digest of wire-visible non-system message history.
 
     Excludes Inspect-only envelope fields (`id`, `source`, `model`, `metadata`)
-    that `Model.generate` may normalize after provider return, while hashing
+    and tool call views added by `Model.generate`, while hashing
     every wire-relevant field (`role`, `content`, `tool_calls`, `tool_call_id`,
     `function`, `error`) plus any stored `INTERACTIONS_RESPONSE_ID_KEY` so any
     compaction, content edit, tool edit, deletion, reordering, or message
@@ -610,7 +610,13 @@ def compute_messages_chain_hash(messages: Sequence[ChatMessage]) -> str:
             continue
         dumped = msg.model_dump(
             mode="json",
-            exclude={"id", "source", "model", "metadata"},
+            exclude={
+                "id": True,
+                "source": True,
+                "model": True,
+                "metadata": True,
+                "tool_calls": {"__all__": {"view"}},
+            },
         )
         if isinstance(msg, ChatMessageAssistant) and isinstance(msg.metadata, dict):
             stored_id = msg.metadata.get(INTERACTIONS_RESPONSE_ID_KEY)
